@@ -1,7 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+for arg in "$@"; do
+    if [[ "$arg" == --help || "$arg" == -h ]]; then
+        exec "${PYTHON:-python3}" src/insta-comment-scraper.py --help
+    fi
+done
+"${PYTHON:-python3}" src/insta-comment-scraper.py "$@"
 
-# Typical usage is to run the script and shut down the VM
-# once the script is executed
-
-python3 src/insta-comment-scraper.py
-
-gcloud compute instances stop insta-worker-2 --zone=us-central1-a
+# Only stop an explicitly configured worker after successful collection.
+if [[ -n "${WORKER_INSTANCE:-}" ]]; then
+    gcloud compute instances stop "$WORKER_INSTANCE" --zone="${WORKER_ZONE:?Set WORKER_ZONE}"
+fi

@@ -1,0 +1,1 @@
+"""Offline Instagram collector tests."""

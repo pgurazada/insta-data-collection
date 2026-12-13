@@ -3,10 +3,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 for arg in "$@"; do
     if [[ "$arg" == --help || "$arg" == -h ]]; then
-        exec "${PYTHON:-python3}" src/insta-comment-scraper.py --help
+        exec "${PYTHON:-.venv/bin/python}" src/insta-comment-scraper.py --help
     fi
 done
-"${PYTHON:-python3}" src/insta-comment-scraper.py "$@"
+"${PYTHON:-.venv/bin/python}" src/insta-comment-scraper.py "$@"
 
 # Only stop an explicitly configured worker after successful collection.
 if [[ -n "${WORKER_INSTANCE:-}" ]]; then

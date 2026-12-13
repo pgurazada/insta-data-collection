@@ -1,83 +1,106 @@
 # Collecting data from Instagram
 
-The collector uses the [Instagram API with Facebook Login](https://www.postman.com/meta/instagram/documentation/6yqw8pt/instagram-api)
-on [Graph API v26.0](https://developers.facebook.com/docs/graph-api/changelog/versions).
-It no longer reads Instaloader sessions. Python 3.11+ with SSL is sufficient.
-There are no third-party runtime or test dependencies.
+The three original collectors use [Instaloader](https://instaloader.github.io/)
+4.16.1. They use an Instagram login and Instaloader's local session files.
+No Meta developer app or Graph API token is needed.
 
-| Target | Available collection |
-| --- | --- |
-| Professional account selected by `IG_USER_ID` | Posts, images, available counts, comment text and replies with comment permission |
-| Other eligible public Business or Creator accounts | [Business Discovery](https://developers.facebook.com/docs/instagram-platform/instagram-api-with-facebook-login/business-discovery/) posts, images and available counts. No comment threads |
-| Personal accounts | Unsupported |
+## Install
 
-Instagram does not provide a general list of accounts that liked a post through this API.
-`src/insta-like-scraper.py` exits with an error and leaves existing pickles alone.
-The full collector records aggregate like counts where available.
-
-## Setup
-
-1. Use a Meta app configured for Instagram API with **Facebook Login** and a professional Instagram account linked to a Facebook Page.
-2. Obtain a Facebook user access token for someone who manages that Page. Request
-   `instagram_basic` and `pages_read_engagement`, plus `instagram_manage_insights`
-   for Business Discovery and `instagram_manage_comments` for comment collection.
-   Page discovery uses `pages_show_list`. Check the app dashboard for additional
-   access or App Review requirements for your Page roles and users.
-3. In Graph API Explorer, request `GET /me/accounts?fields=name,instagram_business_account{id,username}`.
-   Use the linked `instagram_business_account.id` for `IG_USER_ID`. The Page ID
-   and legacy Instaloader IDs are different identifiers.
-4. Supply the token through the environment or your worker's secret manager.
-   The example below prompts without storing the token in shell history. Run in Bash from the repo root.
+Use Python 3.11 or newer. From the repository root run the following commands.
 
 ```bash
 bash scripts/install-requirements.sh
-export IG_USER_ID='replace-with-numeric-instagram-account-id'
-read -rs -p 'Facebook user access token: ' IG_ACCESS_TOKEN
-export IG_ACCESS_TOKEN
-printf '\n'
+.venv/bin/instaloader --version
 ```
 
-Set `PYTHON` to select an interpreter other than `python3` for the shell scripts.
-On Ubuntu the installer can install a missing system Python using apt and sudo.
+The installer creates a virtual environment and installs the pinned package
+from `requirements.txt`. Set `PYTHON` on the install command to choose the
+interpreter. The examples below use the resulting virtual environment.
 
-## Run
+## Set up a session for authenticated collection
 
-Put one Instagram handle per line in `data/raw/ids.txt`, including your linked
-handle if you want its comments. Blank lines and duplicates are ignored.
-Run `bash scripts/runscraper.sh` for full collection. To try the sample targets
-without modifying the archived files, run the following command.
+Set `IG_USERNAME` to **your own** Instagram username in each shell that runs
+collection. Alternatively, pass `--login USERNAME` to each command.
+If you already have a working Instaloader session, skip the login script.
 
 ```bash
-bash scripts/runscraper.sh --ids testdata/ids.txt --output data/raw
+export IG_USERNAME='your-login-username'
+.venv/bin/python src/login.py
 ```
 
-For metadata only, run `python3 src/scraper.py`. It reads the original headerless
-single-column `data/processed/insta-ids.csv` and accepts the same flags.
-Use separate output directories to retain both metadata formats. A rerun
-replaces matching text and comment files, reuses existing images and leaves
-old files in place. Use a fresh directory for a clean snapshot.
+Run `src/login.py` only to create or refresh a session. It uses Instaloader's
+interactive password and two-factor prompts and verifies the account before
+saving to Instaloader's default location. Keep session files private and
+load only trusted sessions you created yourself. Collectors never request
+passwords or overwrite saved sessions. They stop if verification fails.
 
-Each handle has its own directory under the output root (default `data/raw`).
+If Instagram requires a checkpoint, the script tries to open the Instagram
+verification page and stops. Keep checkpoint links private. A redirect to the
+home feed leaves Instaloader's separate login unresolved. This behavior has
+also been [reported upstream](https://github.com/instaloader/instaloader/issues/2728).
+Check the Instagram app on your phone for a matching
+[login request](https://about.fb.com/news/2021/07/keeping-instagram-safe-and-secure/).
+Approve only a request you recognize. If there is no prompt, stop password
+attempts. Retry authenticated collection only after completing verification.
 
-- `id` contains the profile's Graph ID.
-- `<shortcode>.txt` uses `xxFLDxx` between shortcode, UTC date, handle and caption.
-  Full collection appends likes and comments. Missing counts are blank.
-- `<shortcode>.jpg` or `<shortcode>_1.jpg` etc. contain images. Carousel numbers
-  follow original positions, skipping videos. The profile picture, when supplied,
-  is saved as `profile_pic.jpg`.
-- `<shortcode>_comments.json` contains accessible comments with replies in
-  `answers`. Owner fields depend on what Meta returns. Instagram-scoped IDs
-  may differ from archived IDs. The collector warns when Business Discovery
-  cannot supply comment threads and skips those files.
+## Try one post
 
-Only collect and retain data within your approved access. The API controls
-history, hidden fields and quotas. Failures produce a nonzero exit and may leave
-partial output. For token errors, renew the token. For rate limits, wait before
-retrying. The runner normally leaves the machine running. On a Google Cloud
-worker with persistent storage, set both `WORKER_INSTANCE` and `WORKER_ZONE`
-to stop it with the authenticated gcloud CLI after a successful run.
+The positional argument selects the account to collect from. Use the first
+command with a verified session to collect available comment threads. Use
+the second command for a public post without login or comment threads.
 
-## Tests
+```bash
+.venv/bin/python src/demo.py nyctourism
+.venv/bin/python src/demo.py --public nyctourism
+```
 
-Run `python3 -m unittest discover -s tests -v`. The tests simulate Graph and CDN
-responses and compare output against archived data. They need no credentials.
+Both commands create a fresh folder under `data/demo/` and verify the saved
+account ID and post metadata. The public run on 13 December 2026 returned
+[post DgaXOlapbjF](https://www.instagram.com/p/DgaXOlapbjF/) with seven
+JPEGs, a caption and engagement counts. Results change over time.
+Downloaded data stays local and is ignored by Git.
+
+## Batch collection
+
+Use one handle per line, without a header. Blank lines and duplicates are
+ignored. Supply your login username with `--login` or `IG_USERNAME`.
+For unattended workers, run session setup under the same OS user first.
+
+```bash
+export IG_USERNAME='your-login-username'
+bash scripts/runscraper.sh --ids data/raw/ids.txt
+.venv/bin/python src/insta-like-scraper.py --ids data/raw/ids.txt
+.venv/bin/python src/scraper.py --ids data/processed/insta-ids.csv
+```
+
+- The runner calls `src/insta-comment-scraper.py` to collect profile IDs,
+  profile photos, post images, captions, counts and available comment threads.
+  Videos and video thumbnails are skipped. Each post's `<shortcode>.txt`
+  separates shortcode, UTC timestamp, author, caption, likes and comment
+  count with `xxFLDxx`. Instaloader writes available comments and replies to
+  `<shortcode>_comments.json`.
+- The liker script reads downloaded post filenames and saves the available
+  user IDs by shortcode in `<handle>-likes.p`. A failed lookup leaves the
+  existing account pickle intact. Only unpickle files you trust.
+- The metadata collector writes the first four fields. Give it a separate
+  `--output` directory if you want to retain both formats.
+
+All commands above accept `--output` (default `data/raw`). The liker script
+uses this directory for both input and output. The sample list at
+`testdata/ids.txt` contains several accounts and requests their full histories.
+Use the one-post demo for a small check.
+
+Instaloader depends on Instagram's web interfaces. Availability can change
+with account access, login challenges, rate limits and Instagram changes.
+Use it only for collection you are authorized to perform. A failure can leave
+partial files and returns a nonzero status. The runner stops a Google Cloud
+worker after success only when `WORKER_INSTANCE` and `WORKER_ZONE` are set.
+
+## Offline tests
+
+```bash
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+The tests exercise Instaloader's real metadata writer against archived sample
+data. Network calls, browser launches and logins are simulated.
